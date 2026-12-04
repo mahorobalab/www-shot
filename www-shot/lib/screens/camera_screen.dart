@@ -663,21 +663,6 @@ class _CameraScreenState extends State<CameraScreen>
                                       mainAxisSize: MainAxisSize.min,
                                       children: <Widget>[
                                         _CircleIconButton(
-                                          tooltip: _isPickingColor
-                                              ? 'スポイト解除'
-                                              : '画面から色を拾う',
-                                          assetPath:
-                                              'assets/icons/color_picker.png',
-                                          isActive: _isPickingColor,
-                                          onPressed: () {
-                                            setState(() {
-                                              _isPickingColor =
-                                                  !_isPickingColor;
-                                            });
-                                          },
-                                        ),
-                                        const SizedBox(width: 6),
-                                        _CircleIconButton(
                                           tooltip: _stamp.hasStroke
                                               ? '縁あり（タップでOFF）'
                                               : '縁なし（タップでON）',
@@ -718,6 +703,21 @@ class _CameraScreenState extends State<CameraScreen>
                                               _stamp = _stamp.copyWith(
                                                 hasShadow: !_stamp.hasShadow,
                                               );
+                                            });
+                                          },
+                                        ),
+                                        const SizedBox(width: 6),
+                                        _CircleIconButton(
+                                          tooltip: _isPickingColor
+                                              ? 'スポイト解除'
+                                              : '画面から色を拾う',
+                                          assetPath:
+                                              'assets/icons/color_picker.png',
+                                          isActive: _isPickingColor,
+                                          onPressed: () {
+                                            setState(() {
+                                              _isPickingColor =
+                                                  !_isPickingColor;
                                             });
                                           },
                                         ),
