@@ -39,6 +39,7 @@ dependencies:
   path_provider: ^2.1.5
   gal: ^2.3.3
   web: ^1.1.1
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

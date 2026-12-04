@@ -1,9 +1,13 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
+import '../constants.dart';
 import '../models/stamp_state.dart';
 import '../services/image_composer.dart';
+import '../services/pwa_installer.dart';
 import '../widgets/stamp_overlay.dart';
 import 'preview_screen.dart';
 
@@ -242,6 +246,154 @@ class _CameraScreenState extends State<CameraScreen>
     }
   }
 
+  Future<void> _handleInstall() async {
+    final PwaInstallResult result = await PwaInstaller.promptInstall();
+    if (!mounted) return;
+
+    switch (result) {
+      case PwaInstallResult.accepted:
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('インストールを開始しました！'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      case PwaInstallResult.dismissed:
+        break;
+      case PwaInstallResult.alreadyInstalled:
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('すでにアプリとしてインストール済みです！'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      case PwaInstallResult.unavailable:
+        await showDialog<void>(
+          context: context,
+          builder: (BuildContext dialogContext) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFF18181B),
+              title: const Text('アプリをインストール'),
+              content: const Text(
+                'お使いのブラウザメニューからホーム画面に追加できます。\n\n'
+                '• iPhone (Safari): 下部の共有ボタン →「ホーム画面に追加」\n'
+                '• Android / PC (Chrome・Edge): アドレスバーのインストールアイコン、またはメニュー →「アプリをインストール」',
+              ),
+              actions: <Widget>[
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('閉じる'),
+                ),
+              ],
+            );
+          },
+        );
+    }
+  }
+
+  Future<void> _showQrDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return Dialog(
+          backgroundColor: const Color(0xFF18181B),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Text(
+                  kAppName,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF22C55E),
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'カメラで読み取ってすぐ使える！',
+                  style: TextStyle(fontSize: 13, color: Colors.white70),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: QrImageView(
+                    data: kAppUrl,
+                    version: QrVersions.auto,
+                    size: 240,
+                    gapless: true,
+                    eyeStyle: const QrEyeStyle(
+                      eyeShape: QrEyeShape.square,
+                      color: Colors.black,
+                    ),
+                    dataModuleStyle: const QrDataModuleStyle(
+                      dataModuleShape: QrDataModuleShape.square,
+                      color: Colors.black,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const SelectableText(
+                  kAppUrl,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            const ClipboardData(text: kAppUrl),
+                          );
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('URLをコピーしました！'),
+                              behavior: SnackBarBehavior.floating,
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.copy, size: 18),
+                        label: const Text('URLコピー'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white38),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF22C55E),
+                          foregroundColor: Colors.black,
+                        ),
+                        child: const Text('閉じる'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -458,43 +610,60 @@ class _CameraScreenState extends State<CameraScreen>
           ),
           const SizedBox(height: 14),
 
-          // シャッターボタン（「生やす」）
-          SizedBox(
-            width: 180,
-            height: 58,
-            child: FilledButton(
-              onPressed: canCapture ? _captureAndCompose : null,
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF22C55E),
-                foregroundColor: Colors.black,
-                disabledBackgroundColor: Colors.white24,
-                shape: const StadiumBorder(),
+          // アクション行（左: インストール / 中央: 生やす / 右: QR）
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              _SideActionButton(
+                icon: Icons.install_mobile,
+                label: 'インストール',
+                onPressed: _handleInstall,
               ),
-              child: _isCapturing
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: Colors.black,
-                      ),
-                    )
-                  : const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        Icon(Icons.camera_alt, size: 22),
-                        SizedBox(width: 8),
-                        Text(
-                          '生やす',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.0,
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 168,
+                height: 58,
+                child: FilledButton(
+                  onPressed: canCapture ? _captureAndCompose : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF22C55E),
+                    foregroundColor: Colors.black,
+                    disabledBackgroundColor: Colors.white24,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: _isCapturing
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.black,
                           ),
+                        )
+                      : const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            Icon(Icons.camera_alt, size: 22),
+                            SizedBox(width: 8),
+                            Text(
+                              '生やす',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-            ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              _SideActionButton(
+                icon: Icons.qr_code_2,
+                label: 'QR',
+                onPressed: _showQrDialog,
+              ),
+            ],
           ),
         ],
       ),
@@ -573,6 +742,56 @@ class _ColorToggleButton extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SideActionButton extends StatelessWidget {
+  const _SideActionButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 78,
+      height: 58,
+      child: Material(
+        color: const Color(0xFF27272A),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Icon(icon, color: Colors.white, size: 22),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -1,19 +1,22 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
+import '../constants.dart';
 import '../models/stamp_state.dart';
 import '../widgets/stamp_overlay.dart';
 
-/// 撮影した静止画にスタンプを焼き込んでPNGバイト列を生成するサービス（Android / Web 共通）
+/// 撮影した静止画にスタンプと右下QR透かしを焼き込んでPNGバイト列を生成するサービス（Android / Web 共通）
 class ImageComposer {
   const ImageComposer._();
 
   static const double _maxOutputLongSide = 1920.0;
 
   /// [rawBytes] の写真データと [stamp] を [viewportSize] と同じ画角・比率で合成し、
-  /// PNGバイト列を返す。
+  /// 右下に WWW Shot + QR コードを焼き込んだ PNG バイト列を返す。
   static Future<Uint8List> compose({
     required Uint8List rawBytes,
     required StampState stamp,
@@ -71,6 +74,9 @@ class ImageComposer {
 
       // スタンプ文字を描画（プレビューと同一の相対座標・サイズ比率）
       _drawStamp(canvas: canvas, outputSize: outputSize, stamp: stamp);
+
+      // 右下に WWW Shot + 読み取れるサイズの QR コードを焼き込み
+      _drawQrWatermark(canvas: canvas, outputSize: outputSize);
 
       final ui.Picture picture = recorder.endRecording();
       final ui.Image composedImage = await picture.toImage(
@@ -168,6 +174,92 @@ class ImageComposer {
     );
     strokePainter.paint(canvas, textOrigin);
     fillPainter.paint(canvas, textOrigin);
+    canvas.restore();
+  }
+
+  static void _drawQrWatermark({
+    required Canvas canvas,
+    required Size outputSize,
+  }) {
+    final double shortSide = math.min(outputSize.width, outputSize.height);
+    final double qrSize = (shortSide * 0.16).clamp(116.0, 210.0);
+    final double padding = (qrSize * 0.10).clamp(10.0, 20.0);
+    final double labelGap = (qrSize * 0.06).clamp(6.0, 12.0);
+    final double outerMargin = (shortSide * 0.025).clamp(16.0, 36.0);
+    final double labelFontSize = (qrSize * 0.16).clamp(16.0, 30.0);
+
+    final TextPainter labelPainter = TextPainter(
+      text: TextSpan(
+        text: kAppName,
+        style: TextStyle(
+          fontSize: labelFontSize,
+          fontWeight: FontWeight.w900,
+          color: const Color(0xFF111111),
+          letterSpacing: 0.5,
+          height: 1.0,
+        ),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    final double cardWidth = math.max(qrSize, labelPainter.width) + padding * 2;
+    final double cardHeight =
+        padding + labelPainter.height + labelGap + qrSize + padding;
+
+    final Rect cardRect = Rect.fromLTWH(
+      outputSize.width - outerMargin - cardWidth,
+      outputSize.height - outerMargin - cardHeight,
+      cardWidth,
+      cardHeight,
+    );
+
+    // 読み取りやすさ優先の白背景カード（角丸＋控えめな枠線）
+    final RRect cardRRect = RRect.fromRectAndRadius(
+      cardRect,
+      Radius.circular(padding * 0.9),
+    );
+    canvas.drawRRect(
+      cardRRect,
+      Paint()..color = const Color(0xF5FFFFFF),
+    );
+    canvas.drawRRect(
+      cardRRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..color = const Color(0x33000000),
+    );
+
+    // 上部に "WWW Shot" ラベル
+    final Offset labelOffset = Offset(
+      cardRect.left + (cardWidth - labelPainter.width) / 2,
+      cardRect.top + padding,
+    );
+    labelPainter.paint(canvas, labelOffset);
+
+    // 下部に QR コード描画
+    final QrPainter qrPainter = QrPainter(
+      data: kAppUrl,
+      version: QrVersions.auto,
+      errorCorrectionLevel: QrErrorCorrectLevel.M,
+      gapless: true,
+      eyeStyle: const QrEyeStyle(
+        eyeShape: QrEyeShape.square,
+        color: Color(0xFF000000),
+      ),
+      dataModuleStyle: const QrDataModuleStyle(
+        dataModuleShape: QrDataModuleShape.square,
+        color: Color(0xFF000000),
+      ),
+    );
+
+    canvas.save();
+    canvas.translate(
+      cardRect.left + (cardWidth - qrSize) / 2,
+      cardRect.top + padding + labelPainter.height + labelGap,
+    );
+    qrPainter.paint(canvas, Size(qrSize, qrSize));
     canvas.restore();
   }
 }

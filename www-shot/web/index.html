@@ -52,6 +52,32 @@
 </head>
 <body>
   <div id="loading">www</div>
+  <script>
+    window.__wwwShotDeferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      window.__wwwShotDeferredPrompt = e;
+    });
+    window.addEventListener('appinstalled', function () {
+      window.__wwwShotDeferredPrompt = null;
+    });
+    window.__wwwShotPromptInstall = async function () {
+      var isStandalone =
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true;
+      if (isStandalone) {
+        return 'installed';
+      }
+      var promptEvent = window.__wwwShotDeferredPrompt;
+      if (!promptEvent) {
+        return 'unavailable';
+      }
+      promptEvent.prompt();
+      var choice = await promptEvent.userChoice;
+      window.__wwwShotDeferredPrompt = null;
+      return choice && choice.outcome === 'accepted' ? 'accepted' : 'dismissed';
+    };
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
