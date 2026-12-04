@@ -1,0 +1,5 @@
+{
+  "dart.env": {
+    "ANDROID_AVD_HOME": "D:\\Android\\avd"
+  }
+}

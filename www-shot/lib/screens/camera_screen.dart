@@ -1,0 +1,581 @@
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../models/stamp_state.dart';
+import '../services/image_composer.dart';
+import '../widgets/stamp_overlay.dart';
+import 'preview_screen.dart';
+
+/// 起動即カメラ画面：スタンプ配置・5択切替・撮影合成（Android / Web 対応）
+class CameraScreen extends StatefulWidget {
+  const CameraScreen({super.key});
+
+  @override
+  State<CameraScreen> createState() => _CameraScreenState();
+}
+
+class _CameraScreenState extends State<CameraScreen>
+    with WidgetsBindingObserver {
+  List<CameraDescription> _cameras = <CameraDescription>[];
+  int _selectedCameraIndex = 0;
+  CameraController? _controller;
+  bool _isInitializing = true;
+  bool _isCapturing = false;
+  String? _errorMessage;
+
+  StampState _stamp = const StampState();
+
+  // ジェスチャー操作の基準値
+  Offset _gestureStartFocalPoint = Offset.zero;
+  Offset _gestureStartNormalizedOffset = const Offset(0.5, 0.5);
+  double _gestureStartScale = 1.0;
+  double _gestureStartRotation = 0.0;
+
+  // プレビュー領域の描画サイズ（合成時の座標一致に使用）
+  Size _viewportSize = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initCameras();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (kIsWeb) return;
+    final CameraController? controller = _controller;
+    if (controller == null || !controller.value.isInitialized) {
+      return;
+    }
+
+    if (state == AppLifecycleState.inactive) {
+      controller.dispose();
+      _controller = null;
+    } else if (state == AppLifecycleState.resumed) {
+      if (_cameras.isNotEmpty) {
+        _startCamera(_cameras[_selectedCameraIndex]);
+      } else {
+        _initCameras();
+      }
+    }
+  }
+
+  Future<void> _initCameras() async {
+    setState(() {
+      _isInitializing = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final List<CameraDescription> cameras = await availableCameras();
+      if (!mounted) return;
+
+      if (cameras.isEmpty) {
+        setState(() {
+          _isInitializing = false;
+          _errorMessage = '利用可能なカメラが見つかりませんでした。';
+        });
+        return;
+      }
+
+      // 背面カメラを優先選択
+      final int backIndex = cameras.indexWhere(
+        (CameraDescription c) => c.lensDirection == CameraLensDirection.back,
+      );
+      _cameras = cameras;
+      _selectedCameraIndex = backIndex >= 0 ? backIndex : 0;
+
+      await _startCamera(_cameras[_selectedCameraIndex]);
+    } on CameraException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = _formatCameraError(e);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = 'カメラの起動に失敗しました: $e';
+      });
+    }
+  }
+
+  Future<void> _startCamera(CameraDescription description) async {
+    final CameraController? previous = _controller;
+    _controller = null;
+    await previous?.dispose();
+
+    final CameraController nextController = CameraController(
+      description,
+      ResolutionPreset.high,
+      enableAudio: false,
+      imageFormatGroup: ImageFormatGroup.jpeg,
+    );
+
+    try {
+      await nextController.initialize();
+      if (!mounted) {
+        await nextController.dispose();
+        return;
+      }
+      setState(() {
+        _controller = nextController;
+        _isInitializing = false;
+        _errorMessage = null;
+      });
+    } on CameraException catch (e) {
+      await nextController.dispose();
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _errorMessage = _formatCameraError(e);
+      });
+    }
+  }
+
+  String _formatCameraError(CameraException e) {
+    if (e.code == 'CameraAccessDenied' ||
+        e.code == 'CameraAccessDeniedWithoutPrompt' ||
+        e.code == 'CameraAccessRestricted' ||
+        e.code == 'cameraPermission') {
+      return 'カメラの使用権限が許可されていません。\nブラウザまたは端末の設定からカメラ権限を許可して再試行してください。';
+    }
+    return 'カメラエラー (${e.code}): ${e.description ?? '起動できませんでした'}';
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2 || _isCapturing) return;
+    setState(() {
+      _isInitializing = true;
+      _selectedCameraIndex = (_selectedCameraIndex + 1) % _cameras.length;
+    });
+    await _startCamera(_cameras[_selectedCameraIndex]);
+  }
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _gestureStartFocalPoint = details.focalPoint;
+    _gestureStartNormalizedOffset = _stamp.normalizedOffset;
+    _gestureStartScale = _stamp.scale;
+    _gestureStartRotation = _stamp.rotation;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    if (_viewportSize.isEmpty) return;
+
+    final Offset delta = details.focalPoint - _gestureStartFocalPoint;
+    final double nextX =
+        (_gestureStartNormalizedOffset.dx + delta.dx / _viewportSize.width)
+            .clamp(0.05, 0.95);
+    final double nextY =
+        (_gestureStartNormalizedOffset.dy + delta.dy / _viewportSize.height)
+            .clamp(0.05, 0.95);
+
+    final double nextScale = (_gestureStartScale * details.scale).clamp(
+      0.4,
+      4.0,
+    );
+    final double nextRotation = _gestureStartRotation + details.rotation;
+
+    setState(() {
+      _stamp = _stamp.copyWith(
+        normalizedOffset: Offset(nextX, nextY),
+        scale: nextScale,
+        rotation: nextRotation,
+      );
+    });
+  }
+
+  Future<void> _captureAndCompose() async {
+    final CameraController? controller = _controller;
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        _isCapturing ||
+        _viewportSize.isEmpty) {
+      return;
+    }
+
+    setState(() => _isCapturing = true);
+
+    try {
+      final XFile shot = await controller.takePicture();
+      final Uint8List rawBytes = await shot.readAsBytes();
+
+      final bool isFront =
+          !kIsWeb &&
+          controller.description.lensDirection == CameraLensDirection.front;
+
+      final Uint8List composedBytes = await ImageComposer.compose(
+        rawBytes: rawBytes,
+        stamp: _stamp,
+        viewportSize: _viewportSize,
+        mirrorHorizontal: isFront,
+      );
+
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PreviewScreen(imageBytes: composedBytes),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('撮影・合成に失敗しました: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isCapturing = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          children: <Widget>[
+            // カメラプレビュー＋スタンプ配置エリア
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: LayoutBuilder(
+                    builder: (BuildContext context, BoxConstraints constraints) {
+                      _viewportSize = constraints.biggest;
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: <Widget>[
+                          _buildCameraView(),
+                          // ドラッグ・ピンチ拡大縮小・回転の操作レイヤー
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onScaleStart: _onScaleStart,
+                            onScaleUpdate: _onScaleUpdate,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: <Widget>[
+                                StampOverlay(
+                                  state: _stamp,
+                                  viewportSize: _viewportSize,
+                                ),
+                              ],
+                            ),
+                          ),
+                          // 上部ツールバー（リセット / 色反転 / カメラ切替）
+                          Positioned(
+                            top: 12,
+                            left: 12,
+                            right: 12,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: <Widget>[
+                                _CircleIconButton(
+                                  tooltip: '位置リセット',
+                                  icon: Icons.center_focus_strong,
+                                  onPressed: () {
+                                    setState(() {
+                                      _stamp = _stamp.resetTransform();
+                                    });
+                                  },
+                                ),
+                                Row(
+                                  children: <Widget>[
+                                    _ColorToggleButton(
+                                      isLightText: _stamp.isLightText,
+                                      onPressed: () {
+                                        setState(() {
+                                          _stamp = _stamp.copyWith(
+                                            isLightText: !_stamp.isLightText,
+                                          );
+                                        });
+                                      },
+                                    ),
+                                    if (_cameras.length > 1) ...<Widget>[
+                                      const SizedBox(width: 8),
+                                      _CircleIconButton(
+                                        tooltip: 'カメラ切替',
+                                        icon: Icons.cameraswitch_outlined,
+                                        onPressed: _switchCamera,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+
+            // 下部コントロール（5択スタンプ＋「生やす」シャッター）
+            _buildBottomControls(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCameraView() {
+    if (_isInitializing) {
+      return const ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: CircularProgressIndicator(color: Color(0xFF22C55E)),
+        ),
+      );
+    }
+
+    if (_errorMessage != null ||
+        _controller == null ||
+        !_controller!.value.isInitialized) {
+      return ColoredBox(
+        color: const Color(0xFF18181B),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(
+                  Icons.videocam_off_outlined,
+                  color: Colors.white54,
+                  size: 48,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _errorMessage ?? 'カメラを初期化できませんでした。',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 14),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _initCameras,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('再試行'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final CameraController controller = _controller!;
+    final Size? previewSize = controller.value.previewSize;
+    if (previewSize == null) {
+      return CameraPreview(controller);
+    }
+
+    // Web はそのままの縦横比、Android 縦持ち時は横長センサーの previewSize を反転
+    final double previewWidth = kIsWeb ? previewSize.width : previewSize.height;
+    final double previewHeight = kIsWeb ? previewSize.height : previewSize.width;
+
+    return ClipRect(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: previewWidth,
+          height: previewHeight,
+          child: CameraPreview(controller),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomControls() {
+    final bool canCapture =
+        !_isCapturing &&
+        _controller != null &&
+        _controller!.value.isInitialized;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          // 5択スタンプ（スクロールなし横並び）
+          Row(
+            children: kStampPresets.map((String label) {
+              final bool isSelected = _stamp.text == label;
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Material(
+                    color: isSelected
+                        ? const Color(0xFF22C55E)
+                        : const Color(0xFF27272A),
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        setState(() {
+                          _stamp = _stamp.copyWith(text: label);
+                        });
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: isSelected ? Colors.black : Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+
+          // シャッターボタン（「生やす」）
+          SizedBox(
+            width: 180,
+            height: 58,
+            child: FilledButton(
+              onPressed: canCapture ? _captureAndCompose : null,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF22C55E),
+                foregroundColor: Colors.black,
+                disabledBackgroundColor: Colors.white24,
+                shape: const StadiumBorder(),
+              ),
+              child: _isCapturing
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.black,
+                      ),
+                    )
+                  : const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        Icon(Icons.camera_alt, size: 22),
+                        SizedBox(width: 8),
+                        Text(
+                          '生やす',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CircleIconButton extends StatelessWidget {
+  const _CircleIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.black54,
+        shape: const CircleBorder(),
+        child: IconButton(
+          onPressed: onPressed,
+          icon: Icon(icon, color: Colors.white, size: 22),
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorToggleButton extends StatelessWidget {
+  const _ColorToggleButton({
+    required this.isLightText,
+    required this.onPressed,
+  });
+
+  final bool isLightText;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(24),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: isLightText ? Colors.white : Colors.black,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isLightText ? Colors.black : Colors.white,
+                    width: 2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                isLightText ? '白文字' : '黒文字',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
