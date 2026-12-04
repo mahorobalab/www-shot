@@ -29,15 +29,17 @@ jobs:
           cache: true
 
       - name: Install dependencies
+        working-directory: www-shot
         run: flutter pub get
 
       - name: Build Flutter Web (PWA)
+        working-directory: www-shot
         run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: build/web
+          path: www-shot/build/web
 
   deploy:
     environment:
