@@ -124,6 +124,20 @@ class ImageComposer {
   }) {
     final double fontSize = outputSize.width * StampOverlay.baseFontSizeRatio;
     final double strokeWidth = fontSize * StampOverlay.strokeWidthRatio;
+    final double blurSigma = fontSize * StampOverlay.blurSigmaRatio;
+
+    final List<Shadow>? textShadows = stamp.hasShadow
+        ? <Shadow>[
+            Shadow(
+              color: const Color(0x99000000),
+              offset: Offset(
+                fontSize * StampOverlay.shadowOffsetXRatio,
+                fontSize * StampOverlay.shadowOffsetYRatio,
+              ),
+              blurRadius: fontSize * StampOverlay.shadowBlurRatio,
+            ),
+          ]
+        : null;
 
     final TextPainter strokePainter = TextPainter(
       text: TextSpan(
@@ -132,6 +146,7 @@ class ImageComposer {
           fontSize: fontSize,
           fontWeight: FontWeight.w900,
           height: 1.1,
+          shadows: textShadows,
           foreground: Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = strokeWidth
@@ -151,6 +166,7 @@ class ImageComposer {
           fontSize: fontSize,
           fontWeight: FontWeight.w900,
           height: 1.1,
+          shadows: stamp.hasStroke ? null : textShadows,
           color: stamp.fillColor,
         ),
       ),
@@ -168,6 +184,17 @@ class ImageComposer {
     canvas.rotate(stamp.rotation);
     canvas.scale(stamp.scale);
 
+    if (stamp.hasBlur) {
+      canvas.saveLayer(
+        null,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: blurSigma,
+            sigmaY: blurSigma,
+          ),
+      );
+    }
+
     final Offset textOrigin = Offset(
       -fillPainter.width / 2,
       -fillPainter.height / 2,
@@ -176,6 +203,10 @@ class ImageComposer {
       strokePainter.paint(canvas, textOrigin);
     }
     fillPainter.paint(canvas, textOrigin);
+
+    if (stamp.hasBlur) {
+      canvas.restore();
+    }
     canvas.restore();
   }
 

@@ -12,7 +12,7 @@ const List<String> kStampPresets = <String>[
 const Color kDefaultLightTextColor = Color(0xFFFFFFFF);
 const Color kDefaultDarkTextColor = Color(0xFF111111);
 
-/// スタンプの表示テキスト・位置・変形・配色の状態
+/// スタンプの表示テキスト・位置・変形・配色・エフェクトの状態
 class StampState {
   const StampState({
     this.text = '(笑)',
@@ -21,6 +21,8 @@ class StampState {
     this.rotation = 0.0,
     this.textColor = kDefaultLightTextColor,
     this.hasStroke = true,
+    this.hasBlur = false,
+    this.hasShadow = false,
   });
 
   final String text;
@@ -40,6 +42,12 @@ class StampState {
   /// 縁取り（フチドリ）の有無
   final bool hasStroke;
 
+  /// ほんのりぼかし（ピント馴染ませ用）の有無
+  final bool hasBlur;
+
+  /// ほんのりドロップシャドウの有無
+  final bool hasShadow;
+
   bool get isLightText => textColor.computeLuminance() > 0.5;
 
   Color get fillColor => textColor;
@@ -55,6 +63,8 @@ class StampState {
     double? rotation,
     Color? textColor,
     bool? hasStroke,
+    bool? hasBlur,
+    bool? hasShadow,
   }) {
     return StampState(
       text: text ?? this.text,
@@ -63,6 +73,8 @@ class StampState {
       rotation: rotation ?? this.rotation,
       textColor: textColor ?? this.textColor,
       hasStroke: hasStroke ?? this.hasStroke,
+      hasBlur: hasBlur ?? this.hasBlur,
+      hasShadow: hasShadow ?? this.hasShadow,
     );
   }
 

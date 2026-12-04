@@ -497,6 +497,24 @@ class _CameraScreenState extends State<CameraScreen>
                   '  https://www.flaticon.com/free-icon/color-picker_10075352',
                   style: TextStyle(fontSize: 12, color: Colors.white70),
                 ),
+                SizedBox(height: 8),
+                SelectableText(
+                  '• Corner (Edge) icon - Flaticon\n'
+                  '  https://www.flaticon.com/free-icon/corner_3766266',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                SizedBox(height: 8),
+                SelectableText(
+                  '• Blur icon - Flaticon\n'
+                  '  https://www.flaticon.com/free-icon/blur_565769',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                SizedBox(height: 8),
+                SelectableText(
+                  '• Shadow icon - Flaticon\n'
+                  '  https://www.flaticon.com/free-icon/shadow_18942563',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
               ],
             ),
           ),
@@ -659,12 +677,46 @@ class _CameraScreenState extends State<CameraScreen>
                                           },
                                         ),
                                         const SizedBox(width: 6),
-                                        _StrokeToggleButton(
-                                          hasStroke: _stamp.hasStroke,
+                                        _CircleIconButton(
+                                          tooltip: _stamp.hasStroke
+                                              ? '縁あり（タップでOFF）'
+                                              : '縁なし（タップでON）',
+                                          assetPath: 'assets/icons/edge.png',
+                                          isDimmed: !_stamp.hasStroke,
                                           onPressed: () {
                                             setState(() {
                                               _stamp = _stamp.copyWith(
                                                 hasStroke: !_stamp.hasStroke,
+                                              );
+                                            });
+                                          },
+                                        ),
+                                        const SizedBox(width: 6),
+                                        _CircleIconButton(
+                                          tooltip: _stamp.hasBlur
+                                              ? 'ぼかしON（タップでOFF）'
+                                              : 'ぼかしOFF（タップでON）',
+                                          assetPath: 'assets/icons/blur.png',
+                                          isDimmed: !_stamp.hasBlur,
+                                          onPressed: () {
+                                            setState(() {
+                                              _stamp = _stamp.copyWith(
+                                                hasBlur: !_stamp.hasBlur,
+                                              );
+                                            });
+                                          },
+                                        ),
+                                        const SizedBox(width: 6),
+                                        _CircleIconButton(
+                                          tooltip: _stamp.hasShadow
+                                              ? '影ON（タップでOFF）'
+                                              : '影OFF（タップでON）',
+                                          assetPath: 'assets/icons/shadow.png',
+                                          isDimmed: !_stamp.hasShadow,
+                                          onPressed: () {
+                                            setState(() {
+                                              _stamp = _stamp.copyWith(
+                                                hasShadow: !_stamp.hasShadow,
                                               );
                                             });
                                           },
@@ -924,6 +976,7 @@ class _CircleIconButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.isActive = false,
+    this.isDimmed = false,
   }) : assert(icon != null || assetPath != null);
 
   final IconData? icon;
@@ -931,66 +984,43 @@ class _CircleIconButton extends StatelessWidget {
   final String tooltip;
   final VoidCallback onPressed;
   final bool isActive;
+  final bool isDimmed;
 
   @override
   Widget build(BuildContext context) {
-    final Color foreground = isActive ? Colors.black : Colors.white;
+    final Color background = isActive
+        ? const Color(0xFF22C55E)
+        : isDimmed
+        ? Colors.black38
+        : Colors.black54;
+    final Color foreground = isActive
+        ? Colors.black
+        : isDimmed
+        ? Colors.white38
+        : Colors.white;
 
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: isActive ? const Color(0xFF22C55E) : Colors.black54,
+        color: background,
         shape: const CircleBorder(),
         child: IconButton(
           onPressed: onPressed,
-          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
           padding: const EdgeInsets.all(8),
           icon: assetPath != null
               ? Image.asset(
                   assetPath!,
-                  width: 20,
-                  height: 20,
+                  width: 19,
+                  height: 19,
                   color: foreground,
                   filterQuality: FilterQuality.medium,
                 )
               : Icon(
                   icon,
                   color: foreground,
-                  size: 20,
+                  size: 19,
                 ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StrokeToggleButton extends StatelessWidget {
-  const _StrokeToggleButton({
-    required this.hasStroke,
-    required this.onPressed,
-  });
-
-  final bool hasStroke;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: hasStroke ? Colors.black54 : const Color(0xFF27272A),
-      borderRadius: BorderRadius.circular(24),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Text(
-            hasStroke ? '縁あり' : '縁なし',
-            style: TextStyle(
-              color: hasStroke ? Colors.white : Colors.white70,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
         ),
       ),
     );
