@@ -8,6 +8,7 @@ import '../constants.dart';
 import '../models/stamp_state.dart';
 import '../services/image_composer.dart';
 import '../services/pwa_installer.dart';
+import '../widgets/qr_watermark_overlay.dart';
 import '../widgets/stamp_overlay.dart';
 import 'preview_screen.dart';
 
@@ -394,6 +395,65 @@ class _CameraScreenState extends State<CameraScreen>
     );
   }
 
+  Future<void> _showLicenseDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF18181B),
+          title: const Text('ライセンス・クレジット'),
+          content: const SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'アイコン素材 (Flaticon)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                SizedBox(height: 8),
+                SelectableText(
+                  '• QR code icons created by Creative Stall - Flaticon\n'
+                  '  https://www.flaticon.com/free-icon/qr-code_798387',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                SizedBox(height: 8),
+                SelectableText(
+                  '• Download icons created by Pixel perfect - Flaticon\n'
+                  '  https://www.flaticon.com/free-icon/download_724933',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                showLicensePage(
+                  context: context,
+                  applicationName: kAppName,
+                );
+              },
+              child: const Text('OSSライセンス'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF22C55E),
+                foregroundColor: Colors.black,
+              ),
+              child: const Text('閉じる'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -424,6 +484,9 @@ class _CameraScreenState extends State<CameraScreen>
                               children: <Widget>[
                                 StampOverlay(
                                   state: _stamp,
+                                  viewportSize: _viewportSize,
+                                ),
+                                QrWatermarkOverlay(
                                   viewportSize: _viewportSize,
                                 ),
                               ],
@@ -610,60 +673,87 @@ class _CameraScreenState extends State<CameraScreen>
           ),
           const SizedBox(height: 14),
 
-          // アクション行（左: インストール / 中央: 生やす / 右: QR）
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              _SideActionButton(
-                icon: Icons.install_mobile,
-                label: 'インストール',
-                onPressed: _handleInstall,
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 168,
-                height: 58,
-                child: FilledButton(
-                  onPressed: canCapture ? _captureAndCompose : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF22C55E),
-                    foregroundColor: Colors.black,
-                    disabledBackgroundColor: Colors.white24,
-                    shape: const StadiumBorder(),
-                  ),
-                  child: _isCapturing
-                      ? const SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: Colors.black,
-                          ),
-                        )
-                      : const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: <Widget>[
-                            Icon(Icons.camera_alt, size: 22),
-                            SizedBox(width: 8),
-                            Text(
-                              '生やす',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                          ],
+          // アクション行（左: インストール / 中央: 生やす / 右: QR / 右下: ⓘ）
+          SizedBox(
+            height: 58,
+            child: Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    _SideActionButton(
+                      assetPath: 'assets/icons/download.png',
+                      label: 'インストール',
+                      onPressed: _handleInstall,
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 148,
+                      height: 58,
+                      child: FilledButton(
+                        onPressed: canCapture ? _captureAndCompose : null,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF22C55E),
+                          foregroundColor: Colors.black,
+                          disabledBackgroundColor: Colors.white24,
+                          shape: const StadiumBorder(),
                         ),
+                        child: _isCapturing
+                            ? const SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.black,
+                                ),
+                              )
+                            : const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  Icon(Icons.camera_alt, size: 22),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    '生やす',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 1.0,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    _SideActionButton(
+                      assetPath: 'assets/icons/qr_code.png',
+                      label: 'QR',
+                      onPressed: _showQrDialog,
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              _SideActionButton(
-                icon: Icons.qr_code_2,
-                label: 'QR',
-                onPressed: _showQrDialog,
-              ),
-            ],
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Tooltip(
+                    message: 'ライセンス情報',
+                    child: InkResponse(
+                      onTap: _showLicenseDialog,
+                      radius: 20,
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(
+                          Icons.info_outline,
+                          color: Colors.white54,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -751,19 +841,19 @@ class _ColorToggleButton extends StatelessWidget {
 
 class _SideActionButton extends StatelessWidget {
   const _SideActionButton({
-    required this.icon,
+    required this.assetPath,
     required this.label,
     required this.onPressed,
   });
 
-  final IconData icon;
+  final String assetPath;
   final String label;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 78,
+      width: 66,
       height: 58,
       child: Material(
         color: const Color(0xFF27272A),
@@ -776,8 +866,14 @@ class _SideActionButton extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                Icon(icon, color: Colors.white, size: 22),
-                const SizedBox(height: 2),
+                Image.asset(
+                  assetPath,
+                  width: 20,
+                  height: 20,
+                  color: Colors.white,
+                  filterQuality: FilterQuality.medium,
+                ),
+                const SizedBox(height: 4),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
@@ -785,7 +881,7 @@ class _SideActionButton extends StatelessWidget {
                     maxLines: 1,
                     style: const TextStyle(
                       color: Colors.white70,
-                      fontSize: 11,
+                      fontSize: 10,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
