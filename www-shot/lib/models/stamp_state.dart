@@ -9,6 +9,9 @@ const List<String> kStampPresets = <String>[
   '草生える',
 ];
 
+const Color kDefaultLightTextColor = Color(0xFFFFFFFF);
+const Color kDefaultDarkTextColor = Color(0xFF111111);
+
 /// スタンプの表示テキスト・位置・変形・配色の状態
 class StampState {
   const StampState({
@@ -16,7 +19,8 @@ class StampState {
     this.normalizedOffset = const Offset(0.5, 0.5),
     this.scale = 1.0,
     this.rotation = 0.0,
-    this.isLightText = true,
+    this.textColor = kDefaultLightTextColor,
+    this.hasStroke = true,
   });
 
   final String text;
@@ -30,28 +34,35 @@ class StampState {
   /// 回転角 (ラジアン)
   final double rotation;
 
-  /// true: 白文字＋黒フチ / false: 黒文字＋白フチ
-  final bool isLightText;
+  /// スタンプの文字色（白・黒プリセットまたはカメラからピックした任意色）
+  final Color textColor;
 
-  Color get fillColor =>
-      isLightText ? const Color(0xFFFFFFFF) : const Color(0xFF111111);
+  /// 縁取り（フチドリ）の有無
+  final bool hasStroke;
 
+  bool get isLightText => textColor.computeLuminance() > 0.5;
+
+  Color get fillColor => textColor;
+
+  /// 文字色の明るさに応じて見やすいフチ色を自動選択
   Color get strokeColor =>
-      isLightText ? const Color(0xFF111111) : const Color(0xFFFFFFFF);
+      isLightText ? kDefaultDarkTextColor : kDefaultLightTextColor;
 
   StampState copyWith({
     String? text,
     Offset? normalizedOffset,
     double? scale,
     double? rotation,
-    bool? isLightText,
+    Color? textColor,
+    bool? hasStroke,
   }) {
     return StampState(
       text: text ?? this.text,
       normalizedOffset: normalizedOffset ?? this.normalizedOffset,
       scale: scale ?? this.scale,
       rotation: rotation ?? this.rotation,
-      isLightText: isLightText ?? this.isLightText,
+      textColor: textColor ?? this.textColor,
+      hasStroke: hasStroke ?? this.hasStroke,
     );
   }
 

@@ -61,11 +61,12 @@ class StampOverlay extends StatelessWidget {
               child: Stack(
                 alignment: Alignment.center,
                 children: <Widget>[
-                  Text(
-                    state.text,
-                    textAlign: TextAlign.center,
-                    style: strokeStyle,
-                  ),
+                  if (state.hasStroke)
+                    Text(
+                      state.text,
+                      textAlign: TextAlign.center,
+                      style: strokeStyle,
+                    ),
                   Text(
                     state.text,
                     textAlign: TextAlign.center,

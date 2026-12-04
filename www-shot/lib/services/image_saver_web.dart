@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:share_plus/share_plus.dart';
 import 'package:web/web.dart' as web;
 
+import '../constants.dart';
+
 /// Web ブラウザ向け 画像ダウンロード＆Web Share API 処理
 class ImageSaver {
   const ImageSaver._();
@@ -43,6 +45,7 @@ class ImageSaver {
     await SharePlus.instance.share(
       ShareParams(
         files: <XFile>[xfile],
+        text: kShareHashtag,
       ),
     );
   }

@@ -27,6 +27,8 @@ class _CameraScreenState extends State<CameraScreen>
   CameraController? _controller;
   bool _isInitializing = true;
   bool _isCapturing = false;
+  bool _isPickingColor = false;
+  bool _isSamplingColor = false;
   String? _errorMessage;
 
   StampState _stamp = const StampState();
@@ -168,6 +170,7 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   void _onScaleStart(ScaleStartDetails details) {
+    if (_isPickingColor) return;
     _gestureStartFocalPoint = details.focalPoint;
     _gestureStartNormalizedOffset = _stamp.normalizedOffset;
     _gestureStartScale = _stamp.scale;
@@ -175,7 +178,7 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   void _onScaleUpdate(ScaleUpdateDetails details) {
-    if (_viewportSize.isEmpty) return;
+    if (_isPickingColor || _viewportSize.isEmpty) return;
 
     final Offset delta = details.focalPoint - _gestureStartFocalPoint;
     final double nextX =
@@ -197,6 +200,68 @@ class _CameraScreenState extends State<CameraScreen>
         scale: nextScale,
         rotation: nextRotation,
       );
+    });
+  }
+
+  Future<void> _pickColorFromTap(TapUpDetails details) async {
+    final CameraController? controller = _controller;
+    if (!_isPickingColor ||
+        _isSamplingColor ||
+        _isCapturing ||
+        controller == null ||
+        !controller.value.isInitialized ||
+        _viewportSize.isEmpty) {
+      return;
+    }
+
+    setState(() => _isSamplingColor = true);
+
+    try {
+      final XFile shot = await controller.takePicture();
+      final Uint8List rawBytes = await shot.readAsBytes();
+      final bool isFront =
+          !kIsWeb &&
+          controller.description.lensDirection == CameraLensDirection.front;
+
+      final Offset normalizedTap = Offset(
+        (details.localPosition.dx / _viewportSize.width).clamp(0.0, 1.0),
+        (details.localPosition.dy / _viewportSize.height).clamp(0.0, 1.0),
+      );
+
+      final Color picked = await ImageComposer.pickColorAt(
+        rawBytes: rawBytes,
+        normalizedTap: normalizedTap,
+        viewportSize: _viewportSize,
+        mirrorHorizontal: isFront,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _stamp = _stamp.copyWith(textColor: picked);
+        _isPickingColor = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('色の取得に失敗しました: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSamplingColor = false);
+      }
+    }
+  }
+
+  void _toggleWhiteBlackColor() {
+    setState(() {
+      final Color nextColor = _stamp.textColor == kDefaultLightTextColor
+          ? kDefaultDarkTextColor
+          : kDefaultLightTextColor;
+      _stamp = _stamp.copyWith(textColor: nextColor);
+      _isPickingColor = false;
     });
   }
 
@@ -367,7 +432,7 @@ class _CameraScreenState extends State<CameraScreen>
                           );
                         },
                         icon: const Icon(Icons.copy, size: 18),
-                        label: const Text('URLコピー'),
+                        label: const Text('コピー'),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
                           side: const BorderSide(color: Colors.white38),
@@ -426,6 +491,12 @@ class _CameraScreenState extends State<CameraScreen>
                   '  https://www.flaticon.com/free-icon/download_724933',
                   style: TextStyle(fontSize: 12, color: Colors.white70),
                 ),
+                SizedBox(height: 8),
+                SelectableText(
+                  '• Color picker icon - Flaticon\n'
+                  '  https://www.flaticon.com/free-icon/color-picker_10075352',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
               ],
             ),
           ),
@@ -433,10 +504,7 @@ class _CameraScreenState extends State<CameraScreen>
             TextButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
-                showLicensePage(
-                  context: context,
-                  applicationName: kAppName,
-                );
+                showLicensePage(context: context, applicationName: kAppName);
               },
               child: const Text('OSSライセンス'),
             ),
@@ -468,75 +536,161 @@ class _CameraScreenState extends State<CameraScreen>
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(20),
                   child: LayoutBuilder(
-                    builder: (BuildContext context, BoxConstraints constraints) {
-                      _viewportSize = constraints.biggest;
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[
-                          _buildCameraView(),
-                          // ドラッグ・ピンチ拡大縮小・回転の操作レイヤー
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onScaleStart: _onScaleStart,
-                            onScaleUpdate: _onScaleUpdate,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: <Widget>[
-                                StampOverlay(
-                                  state: _stamp,
-                                  viewportSize: _viewportSize,
-                                ),
-                                QrWatermarkOverlay(
-                                  viewportSize: _viewportSize,
-                                ),
-                              ],
-                            ),
-                          ),
-                          // 上部ツールバー（リセット / 色反転 / カメラ切替）
-                          Positioned(
-                            top: 12,
-                            left: 12,
-                            right: 12,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: <Widget>[
-                                _CircleIconButton(
-                                  tooltip: '位置リセット',
-                                  icon: Icons.center_focus_strong,
-                                  onPressed: () {
-                                    setState(() {
-                                      _stamp = _stamp.resetTransform();
-                                    });
-                                  },
-                                ),
-                                Row(
+                    builder:
+                        (BuildContext context, BoxConstraints constraints) {
+                          _viewportSize = constraints.biggest;
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: <Widget>[
+                              _buildCameraView(),
+                              // ドラッグ・ピンチ拡大縮小・回転、またはスポイトタップの操作レイヤー
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTapUp: _isPickingColor
+                                    ? _pickColorFromTap
+                                    : null,
+                                onScaleStart: _onScaleStart,
+                                onScaleUpdate: _onScaleUpdate,
+                                child: Stack(
+                                  fit: StackFit.expand,
                                   children: <Widget>[
-                                    _ColorToggleButton(
-                                      isLightText: _stamp.isLightText,
+                                    StampOverlay(
+                                      state: _stamp,
+                                      viewportSize: _viewportSize,
+                                    ),
+                                    QrWatermarkOverlay(
+                                      viewportSize: _viewportSize,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              // スポイトモード案内バナー
+                              if (_isPickingColor)
+                                Positioned(
+                                  top: 62,
+                                  left: 16,
+                                  right: 16,
+                                  child: IgnorePointer(
+                                    child: Center(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black87,
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                          border: Border.all(
+                                            color: const Color(0xFF22C55E),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: <Widget>[
+                                            if (_isSamplingColor)
+                                              const SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Color(0xFF22C55E),
+                                                    ),
+                                              )
+                                            else
+                                              Image.asset(
+                                                'assets/icons/color_picker.png',
+                                                width: 16,
+                                                height: 16,
+                                                color: const Color(0xFF22C55E),
+                                              ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              _isSamplingColor
+                                                  ? '色を取得中...'
+                                                  : '拾いたい場所をタップ',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              // 上部ツールバー（リセット / スポイト / 縁ありなし / 白黒切替 / カメラ切替）
+                              Positioned(
+                                top: 12,
+                                left: 12,
+                                right: 12,
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: <Widget>[
+                                    _CircleIconButton(
+                                      tooltip: '位置リセット',
+                                      icon: Icons.center_focus_strong,
                                       onPressed: () {
                                         setState(() {
-                                          _stamp = _stamp.copyWith(
-                                            isLightText: !_stamp.isLightText,
-                                          );
+                                          _stamp = _stamp.resetTransform();
                                         });
                                       },
                                     ),
-                                    if (_cameras.length > 1) ...<Widget>[
-                                      const SizedBox(width: 8),
-                                      _CircleIconButton(
-                                        tooltip: 'カメラ切替',
-                                        icon: Icons.cameraswitch_outlined,
-                                        onPressed: _switchCamera,
-                                      ),
-                                    ],
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        _CircleIconButton(
+                                          tooltip: _isPickingColor
+                                              ? 'スポイト解除'
+                                              : '画面から色を拾う',
+                                          assetPath:
+                                              'assets/icons/color_picker.png',
+                                          isActive: _isPickingColor,
+                                          onPressed: () {
+                                            setState(() {
+                                              _isPickingColor =
+                                                  !_isPickingColor;
+                                            });
+                                          },
+                                        ),
+                                        const SizedBox(width: 6),
+                                        _StrokeToggleButton(
+                                          hasStroke: _stamp.hasStroke,
+                                          onPressed: () {
+                                            setState(() {
+                                              _stamp = _stamp.copyWith(
+                                                hasStroke: !_stamp.hasStroke,
+                                              );
+                                            });
+                                          },
+                                        ),
+                                        const SizedBox(width: 6),
+                                        _ColorToggleButton(
+                                          textColor: _stamp.textColor,
+                                          strokeColor: _stamp.strokeColor,
+                                          onPressed: _toggleWhiteBlackColor,
+                                        ),
+                                        if (_cameras.length > 1) ...<Widget>[
+                                          const SizedBox(width: 6),
+                                          _CircleIconButton(
+                                            tooltip: 'カメラ切替',
+                                            icon: Icons.cameraswitch_outlined,
+                                            onPressed: _switchCamera,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                   ],
                                 ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      );
-                    },
+                              ),
+                            ],
+                          );
+                        },
                   ),
                 ),
               ),
@@ -603,7 +757,9 @@ class _CameraScreenState extends State<CameraScreen>
 
     // Web はそのままの縦横比、Android 縦持ち時は横長センサーの previewSize を反転
     final double previewWidth = kIsWeb ? previewSize.width : previewSize.height;
-    final double previewHeight = kIsWeb ? previewSize.height : previewSize.width;
+    final double previewHeight = kIsWeb
+        ? previewSize.height
+        : previewSize.width;
 
     return ClipRect(
       child: FittedBox(
@@ -763,25 +919,78 @@ class _CameraScreenState extends State<CameraScreen>
 
 class _CircleIconButton extends StatelessWidget {
   const _CircleIconButton({
-    required this.icon,
+    this.icon,
+    this.assetPath,
     required this.tooltip,
+    required this.onPressed,
+    this.isActive = false,
+  }) : assert(icon != null || assetPath != null);
+
+  final IconData? icon;
+  final String? assetPath;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color foreground = isActive ? Colors.black : Colors.white;
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: isActive ? const Color(0xFF22C55E) : Colors.black54,
+        shape: const CircleBorder(),
+        child: IconButton(
+          onPressed: onPressed,
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          padding: const EdgeInsets.all(8),
+          icon: assetPath != null
+              ? Image.asset(
+                  assetPath!,
+                  width: 20,
+                  height: 20,
+                  color: foreground,
+                  filterQuality: FilterQuality.medium,
+                )
+              : Icon(
+                  icon,
+                  color: foreground,
+                  size: 20,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StrokeToggleButton extends StatelessWidget {
+  const _StrokeToggleButton({
+    required this.hasStroke,
     required this.onPressed,
   });
 
-  final IconData icon;
-  final String tooltip;
+  final bool hasStroke;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.black54,
-        shape: const CircleBorder(),
-        child: IconButton(
-          onPressed: onPressed,
-          icon: Icon(icon, color: Colors.white, size: 22),
+    return Material(
+      color: hasStroke ? Colors.black54 : const Color(0xFF27272A),
+      borderRadius: BorderRadius.circular(24),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Text(
+            hasStroke ? '縁あり' : '縁なし',
+            style: TextStyle(
+              color: hasStroke ? Colors.white : Colors.white70,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ),
       ),
     );
@@ -790,48 +999,59 @@ class _CircleIconButton extends StatelessWidget {
 
 class _ColorToggleButton extends StatelessWidget {
   const _ColorToggleButton({
-    required this.isLightText,
+    required this.textColor,
+    required this.strokeColor,
     required this.onPressed,
   });
 
-  final bool isLightText;
+  final Color textColor;
+  final Color strokeColor;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black54,
-      borderRadius: BorderRadius.circular(24),
-      child: InkWell(
+    final String label = textColor == kDefaultLightTextColor
+        ? '白'
+        : textColor == kDefaultDarkTextColor
+        ? '黒'
+        : '拾色';
+
+    return Tooltip(
+      message: '白／黒を切替',
+      child: Material(
+        color: Colors.black54,
         borderRadius: BorderRadius.circular(24),
-        onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: isLightText ? Colors.white : Colors.black,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: isLightText ? Colors.black : Colors.white,
-                    width: 2,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: textColor,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: strokeColor,
+                      width: 2,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                isLightText ? '白文字' : '黒文字',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

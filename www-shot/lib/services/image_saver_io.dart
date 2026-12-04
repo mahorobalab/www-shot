@@ -5,6 +5,8 @@ import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../constants.dart';
+
 /// モバイル・デスクトップ（IO）向け 画像保存＆シェア処理
 class ImageSaver {
   const ImageSaver._();
@@ -34,6 +36,7 @@ class ImageSaver {
     await SharePlus.instance.share(
       ShareParams(
         files: <XFile>[XFile(tempFile.path, mimeType: 'image/png')],
+        text: kShareHashtag,
       ),
     );
   }

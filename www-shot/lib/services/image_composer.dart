@@ -172,9 +172,87 @@ class ImageComposer {
       -fillPainter.width / 2,
       -fillPainter.height / 2,
     );
-    strokePainter.paint(canvas, textOrigin);
+    if (stamp.hasStroke) {
+      strokePainter.paint(canvas, textOrigin);
+    }
     fillPainter.paint(canvas, textOrigin);
     canvas.restore();
+  }
+
+  /// カメラ撮影フレームから指定のプレビュー相対座標の色を周辺平均で抽出する
+  static Future<Color> pickColorAt({
+    required Uint8List rawBytes,
+    required Offset normalizedTap,
+    required Size viewportSize,
+    bool mirrorHorizontal = false,
+  }) async {
+    final ui.Codec codec = await ui.instantiateImageCodec(rawBytes);
+    final ui.FrameInfo frameInfo = await codec.getNextFrame();
+    final ui.Image srcImage = frameInfo.image;
+
+    try {
+      final ByteData? rgba = await srcImage.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
+      if (rgba == null) {
+        throw StateError('画像のピクセル読み取りに失敗しました。');
+      }
+
+      final Size srcSize = Size(
+        srcImage.width.toDouble(),
+        srcImage.height.toDouble(),
+      );
+      final FittedSizes fitted = applyBoxFit(
+        BoxFit.cover,
+        srcSize,
+        viewportSize,
+      );
+      final Rect srcRect = Alignment.center.inscribe(
+        fitted.source,
+        Offset.zero & srcSize,
+      );
+
+      final double nx = mirrorHorizontal
+          ? (1.0 - normalizedTap.dx).clamp(0.0, 1.0)
+          : normalizedTap.dx.clamp(0.0, 1.0);
+      final double ny = normalizedTap.dy.clamp(0.0, 1.0);
+
+      final int cx = (srcRect.left + nx * srcRect.width).round().clamp(
+        0,
+        srcImage.width - 1,
+      );
+      final int cy = (srcRect.top + ny * srcRect.height).round().clamp(
+        0,
+        srcImage.height - 1,
+      );
+
+      const int radius = 2;
+      int sumR = 0;
+      int sumG = 0;
+      int sumB = 0;
+      int count = 0;
+
+      for (int dy = -radius; dy <= radius; dy++) {
+        final int y = (cy + dy).clamp(0, srcImage.height - 1);
+        for (int dx = -radius; dx <= radius; dx++) {
+          final int x = (cx + dx).clamp(0, srcImage.width - 1);
+          final int offset = (y * srcImage.width + x) * 4;
+          sumR += rgba.getUint8(offset);
+          sumG += rgba.getUint8(offset + 1);
+          sumB += rgba.getUint8(offset + 2);
+          count++;
+        }
+      }
+
+      return Color.fromARGB(
+        255,
+        (sumR / count).round(),
+        (sumG / count).round(),
+        (sumB / count).round(),
+      );
+    } finally {
+      srcImage.dispose();
+    }
   }
 
   static void _drawQrWatermark({
